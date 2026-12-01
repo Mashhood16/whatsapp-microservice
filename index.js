@@ -2,7 +2,7 @@
 const express = require('express');
 const cors = require('cors');
 const { Pool } = require('pg');
-const { default: makeWASocket, DisconnectReason, initAuthCreds, BufferJSON, proto } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, DisconnectReason, initAuthCreds, BufferJSON, proto, fetchLatestWaWebVersion, fetchLatestBaileysVersion, Browsers } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const QRCode = require('qrcode');
 
@@ -127,11 +127,23 @@ async function connectToWhatsApp(accountId = 'default') {
     try {
         const { state, saveCreds } = await usePostgresAuthState(pool, accountId);
 
+        let version;
+        try {
+            const waRes = await fetchLatestWaWebVersion({});
+            version = waRes.version;
+        } catch (e) {
+            try {
+                const bRes = await fetchLatestBaileysVersion();
+                version = bRes.version;
+            } catch (_) {}
+        }
+
         const sock = makeWASocket({
+            ...(version ? { version } : {}),
             auth: state,
             printQRInTerminal: false,
             logger: pino({ level: 'silent' }),
-            browser: [`ResultMaker (${accountId})`, 'Chrome', '1.0.0']
+            browser: Browsers.macOS('Chrome')
         });
 
         sessionObj.sock = sock;
