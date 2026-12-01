@@ -127,19 +127,28 @@ async function connectToWhatsApp(accountId = 'default') {
     try {
         const { state, saveCreds } = await usePostgresAuthState(pool, accountId);
 
-        let version;
-        try {
-            const waRes = await fetchLatestWaWebVersion({});
+        let version = [2, 3000, 1056685290];
+        let versionSource = 'fallback';
+
+        const waRes = await fetchLatestWaWebVersion({});
+        if (waRes?.isLatest && Array.isArray(waRes.version)) {
             version = waRes.version;
-        } catch (e) {
-            try {
-                const bRes = await fetchLatestBaileysVersion();
+            versionSource = 'wa-web';
+        } else {
+            console.warn(`[${accountId}] fetchLatestWaWebVersion failed (isLatest=${waRes?.isLatest}):`, waRes?.error?.message || waRes?.error);
+            const bRes = await fetchLatestBaileysVersion();
+            if (bRes?.isLatest && Array.isArray(bRes.version)) {
                 version = bRes.version;
-            } catch (_) {}
+                versionSource = 'baileys-github';
+            } else {
+                console.warn(`[${accountId}] fetchLatestBaileysVersion failed, using fallback version:`, version);
+            }
         }
 
+        console.log(`[${accountId}] Connecting with WA version [${version.join(', ')}] (source: ${versionSource})`);
+
         const sock = makeWASocket({
-            ...(version ? { version } : {}),
+            version,
             auth: state,
             printQRInTerminal: false,
             logger: pino({ level: 'silent' }),
@@ -394,7 +403,7 @@ app.post('/api/logout', async (req, res) => {
 });
 
 const PORT = process.env.PORT || 10000;
-app.listen(PORT, async () => {
+app.listen(PORT, '0.0.0.0', async () => {
     console.log(`WhatsApp Microservice listening on port ${PORT}`);
     await restoreSavedSessions();
     startQueueProcessor();
