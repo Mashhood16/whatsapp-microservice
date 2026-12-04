@@ -372,6 +372,52 @@ app.get('/api/status', async (req, res) => {
     });
 });
 
+app.post('/api/pair-code', async (req, res) => {
+    const accountId = req.body?.accountId ? String(req.body.accountId) : 'default';
+    const rawPhone = req.body?.phoneNumber ? String(req.body.phoneNumber) : '';
+
+    let digits = rawPhone.replace(/\D/g, '');
+    if (digits.startsWith('03') && digits.length === 11) {
+        digits = '92' + digits.substring(1);
+    } else if (digits.startsWith('3') && digits.length === 10) {
+        digits = '92' + digits;
+    }
+
+    if (digits.length < 10 || digits.length > 15) {
+        return res.status(400).json({ error: 'Please enter a valid WhatsApp phone number (e.g. 03001234567 or 923001234567).' });
+    }
+
+    try {
+        let session = sessions.get(accountId);
+        if (!session) {
+            session = await connectToWhatsApp(accountId);
+        }
+
+        if (session.connectionStatus === 'connected') {
+            return res.json({ alreadyConnected: true, phoneNumber: session.phoneNumber });
+        }
+
+        // Wait briefly if socket is still initializing
+        let attempts = 0;
+        while (!session.sock && attempts < 10) {
+            await new Promise((r) => setTimeout(r, 300));
+            attempts++;
+        }
+
+        if (!session.sock) {
+            return res.status(503).json({ error: 'WhatsApp session is still initializing. Please try again in a moment.' });
+        }
+
+        const code = await session.sock.requestPairingCode(digits);
+        const formattedCode = code && code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+        console.log(`[${accountId}] Pairing code generated for +${digits}`);
+        return res.json({ success: true, code, formattedCode });
+    } catch (err) {
+        console.error(`[${accountId}] Pairing code error:`, err?.message || err);
+        return res.status(500).json({ error: err?.message || 'Failed to generate pairing code. Try resetting session first.' });
+    }
+});
+
 app.post('/api/logout', async (req, res) => {
     const accountId = req.body?.accountId || 'default';
     console.log(`Logout requested for account: ${accountId}`);
